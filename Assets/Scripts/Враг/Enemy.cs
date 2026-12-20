@@ -20,6 +20,11 @@ public class Enemy : MonoBehaviour
     [Header("Movement")]
     [SerializeField] private float patrolSpeed = 1.8f;
     [SerializeField] private float chaseSpeed = 3.5f;
+    [SerializeField, Min(0)] private float bulletPushDistance = 0.26f;
+    private const float PushDuration = 0.1f;
+    private Vector2 pushOffset;
+    private float pushTime;
+    private static Sprite poolSprite;
     
     [Header("Патруль / Блуждание")]
     [Tooltip("Радиус, в пределах которого враг будет случайно блуждать по NavMesh, если у него нет патрульных точек.")]
@@ -46,6 +51,7 @@ public class Enemy : MonoBehaviour
     [SerializeField] private bool showGizmos = true;
 
     private NavMeshAgent agent;
+    private bool CanNavigate => agent != null && agent.isActiveAndEnabled && agent.isOnNavMesh;
     private Rigidbody2D rb2d;
     private Animator animator;
     [Header("Анимации")]
@@ -161,16 +167,36 @@ public class Enemy : MonoBehaviour
 
     private void Update()
     {
-        if (currentHealth <= 0) return;
+        if (currentHealth <= 0 || pushTime > 0f) return;
         stateMachine.CurrentState.LogicUpdate();
         FaceMovementDirection();
     }
 
     private void FixedUpdate()
     {
+        if (pushTime > 0f)
+        {
+            float before = pushTime / PushDuration;
+            pushTime = Mathf.Max(0f, pushTime - Time.fixedDeltaTime);
+            float after = pushTime / PushDuration;
+            Vector2 step = pushOffset * (before * before - after * after);
+            if (CanNavigate)
+            {
+                agent.nextPosition = transform.position;
+                agent.Move(step);
+                rb2d.MovePosition(agent.nextPosition);
+            }
+            else
+            {
+                rb2d.MovePosition(rb2d.position + step);
+            }
+
+            return;
+        }
+
         if (currentHealth <= 0) return;
         stateMachine.CurrentState.PhysicsUpdate();
-        if (agent != null && rb2d != null)
+        if (CanNavigate && rb2d != null)
         {
             float syncDistance = Mathf.Max(0.5f, agent.radius * 0.5f);
             if (Vector3.Distance(transform.position, agent.nextPosition) > syncDistance)
@@ -184,7 +210,7 @@ public class Enemy : MonoBehaviour
     }
     public void MoveTowards(Vector3 target, float speed)
     {
-        if (agent == null) return;
+        if (!CanNavigate) return;
         agent.speed = speed;
         agent.isStopped = false;
         agent.SetDestination(new Vector3(target.x, target.y, 0f));
@@ -226,7 +252,7 @@ public class Enemy : MonoBehaviour
     public bool TryGetRandomNavMeshPosition(out Vector3 result)
     {
         Vector3 origin = transform.position;
-        if (wanderRadius <= 0f)
+        if (!CanNavigate || wanderRadius <= 0f)
         {
             result = origin;
             return false;
@@ -245,22 +271,15 @@ public class Enemy : MonoBehaviour
 
             Vector3 candidate = hit.position;
 
-            if (agent != null)
-            {
-                agent.CalculatePath(candidate, path);
-                if (path.status != NavMeshPathStatus.PathComplete)
-                    continue;
+            if (!agent.CalculatePath(candidate, path) || path.status != NavMeshPathStatus.PathComplete)
+                continue;
 
-                // вычисляем длину пути
-                float pathLength = 0f;
-                if (path.corners.Length >= 2)
-                {
-                    for (int c = 1; c < path.corners.Length; c++)
-                        pathLength += Vector3.Distance(path.corners[c - 1], path.corners[c]);
-                }
-                if (pathLength < wanderMinDistance)
-                    continue;
-            }
+            float pathLength = 0f;
+            Vector3[] corners = path.corners;
+            for (int c = 1; c < corners.Length; c++)
+                pathLength += Vector3.Distance(corners[c - 1], corners[c]);
+            if (pathLength < wanderMinDistance)
+                continue;
 
             result = candidate;
             return true;
@@ -272,14 +291,16 @@ public class Enemy : MonoBehaviour
 
     public void Stop()
     {
-        if (agent == null) return;
-        agent.ResetPath();
-        agent.isStopped = true;
+        if (CanNavigate)
+        {
+            agent.ResetPath();
+            agent.isStopped = true;
+        }
         animator.SetBool(WalkHash, false);
     }
     private void FaceMovementDirection()
     {
-        if (agent == null) return;
+        if (!CanNavigate) return;
         Vector3 vel = agent.velocity;
         if (vel.sqrMagnitude > 0.01f)
         {
@@ -287,6 +308,18 @@ public class Enemy : MonoBehaviour
             transform.rotation = Quaternion.Euler(0, 0, angle);
         }
     }
+    public void TakeBulletHit(int amount, Vector2 direction)
+    {
+        if (currentHealth <= 0) return;
+        if (rb2d != null && bulletPushDistance > 0f)
+        {
+            pushOffset = direction * bulletPushDistance;
+            pushTime = PushDuration;
+            if (CanNavigate) agent.isStopped = true;
+        }
+        TakeDamage(amount);
+    }
+
     public void TakeDamage(int amount)
     {
         if (currentHealth <= 0) return; 
@@ -327,7 +360,7 @@ public class Enemy : MonoBehaviour
     private void Die()
     {
         Stop();
-        animator.SetBool(WalkHash, false);
+        animator.enabled = false;
         Collider2D[] coll2D = GetComponentsInChildren<Collider2D>(true);
         foreach (var c in coll2D)
             c.enabled = false;
@@ -336,17 +369,74 @@ public class Enemy : MonoBehaviour
         foreach (var c in coll3D)
             c.enabled = false;
 
-        if (agent != null)
-        {
-            try { agent.enabled = false; } catch {}
-        }
-
-        try { this.enabled = false; } catch {}
+        agent.enabled = false;
+        if (rb2d != null) rb2d.simulated = false;
+        enabled = false;
 
         if (dropItems != null)
             dropItems.DropEnemyItems(transform.position);
 
-        Destroy(gameObject, 3f);
+        StartCoroutine(FallAndFade());
+    }
+
+    private IEnumerator FallAndFade()
+    {
+        var pool = new GameObject("Blood pool").AddComponent<SpriteRenderer>();
+        pool.transform.SetParent(transform, false);
+        pool.transform.localRotation = Quaternion.Euler(0, 0, 90f);
+        if (poolSprite == null) poolSprite = CreatePoolSprite();
+        pool.sprite = poolSprite;
+        pool.sortingLayerID = spriteRenderers[0].sortingLayerID;
+        pool.sortingOrder = spriteRenderers[0].sortingOrder - 2;
+        foreach (var sprite in spriteRenderers)
+            sprite.sortingOrder--;
+
+        Vector3 start = transform.position;
+        Vector3 scale = transform.localScale;
+        Quaternion rotation = transform.rotation;
+        Vector3 impact = pushTime > 0f ? (Vector3)pushOffset : Vector3.zero;
+        float turn = Vector3.Dot(transform.up, impact) >= 0f ? 85f : -85f;
+        for (float time = 0f; time < 3f; time += Time.deltaTime)
+        {
+            float fall = Mathf.Clamp01(time / 0.24f);
+            float slide = 1f - (1f - fall) * (1f - fall);
+            float alpha = 1f - Mathf.InverseLerp(2.35f, 3f, time);
+            transform.position = start + impact * (2f * slide);
+            transform.rotation = rotation * Quaternion.Euler(0, 0, turn * slide);
+            transform.localScale = Vector3.Scale(scale, new Vector3(1f, 1f - 0.42f * fall, 1f));
+            pool.transform.localScale = new Vector3(1.85f, 1.45f, 1f) * Mathf.SmoothStep(0f, 1f, time / 0.48f);
+            pool.color = new Color(0.65f, 0.025f, 0.09f, 0.88f * alpha);
+            Color tint = Color.Lerp(Color.white, new Color(0.54f, 0.36f, 0.42f), fall);
+            tint.a = alpha;
+            for (int i = 0; i < spriteRenderers.Length; i++)
+                spriteRenderers[i].color = originalColors[i] * tint;
+            yield return null;
+        }
+        Destroy(gameObject);
+    }
+
+    private static Sprite CreatePoolSprite()
+    {
+        string[] pixels =
+        {
+            "...#......###.....",
+            ".....##########..#",
+            "...############...",
+            "..##############..",
+            "#################.",
+            "..##############..",
+            "...############...",
+            "#...###########...",
+            "..####.######...##",
+            "........###......."
+        };
+        var texture = new Texture2D(pixels[0].Length, pixels.Length, TextureFormat.RGBA32, false);
+        texture.filterMode = FilterMode.Point;
+        for (int y = 0; y < texture.height; y++)
+            for (int x = 0; x < texture.width; x++)
+                texture.SetPixel(x, y, pixels[y][x] == '#' ? Color.white : Color.clear);
+        texture.Apply(false, true);
+        return Sprite.Create(texture, new Rect(0, 0, texture.width, texture.height), Vector2.one * 0.5f, 9f);
     }
 
     private void OnDrawGizmosSelected()
