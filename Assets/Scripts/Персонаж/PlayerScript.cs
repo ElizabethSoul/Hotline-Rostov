@@ -45,6 +45,7 @@ public class PlayerScript : MonoBehaviour, IDamageable
             }
         }
         mainCamera = Camera.main;
+        Instantiate(Resources.Load<GameObject>("CityBackground"));
         currentHealth = maxHealth;
         
         // Инициализируем HP bar, если он назначен в инспекторе
