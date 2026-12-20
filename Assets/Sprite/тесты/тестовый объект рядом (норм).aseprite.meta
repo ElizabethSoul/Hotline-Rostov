@@ -43,7 +43,9 @@ ScriptedImporter:
     cubemapConvolution: 0
     seamlessCubemap: 0
     alphaIsTransparency: 1
+    spriteTessellationMethod: 0
     spriteTessellationDetail: -1
+    spriteGeometrySubdivision: 0
     textureType: 8
     textureShape: 1
     singleChannelComponent: 0
@@ -101,9 +103,7 @@ ScriptedImporter:
     addShadowCasters: 0
     generateIndividualEvents: 1
     generateSpriteAtlas: 1
-  importFileNodeState: 1
   platformSettingsDirtyTick: 0
-  textureAssetName: 
   singleSpriteImportData:
   - name: 
     originalName: 
@@ -179,8 +179,7 @@ ScriptedImporter:
       value2: 0
       value3: 0
     guid: 0
-    name: "\u0442\u0435\u0441\u0442\u043E\u0432\u044B\u0439 \u043E\u0431\u044A\u0435\u043A\u0442
-      \u0440\u044F\u0434\u043E\u043C (\u043D\u043E\u0440\u043C)"
+    name: "\u0442\u0435\u0441\u0442\u043E\u0432\u044B\u0439 \u043E\u0431\u044A\u0435\u043A\u0442 \u0440\u044F\u0434\u043E\u043C (\u043D\u043E\u0440\u043C)"
     layerFlags: 0
     layerType: 0
     blendMode: 0
@@ -211,6 +210,5 @@ ScriptedImporter:
   platformSettings: []
   generatePhysicsShape: 0
   secondarySpriteTextures: []
-  spritePackingTag: 
-  canvasSize: {x: 12, y: 13}
   previousTextureSize: {x: 32, y: 64}
+  canvasSize: {x: 12, y: 13}

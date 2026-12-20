@@ -1,5 +1,6 @@
 using UnityEngine;
 using UnityEngine.AI;
+using System.Collections;
 public enum AttackType { Melee, Ranged }
 
 [RequireComponent(typeof(NavMeshAgent))]
@@ -73,6 +74,11 @@ public class Enemy : MonoBehaviour
 
     private EnemyStateMachine stateMachine;
     private float currentHealth;
+    private SpriteRenderer[] spriteRenderers;
+    private Color[] originalColors;
+    private Material[] originalMaterials;
+    private Material flashMaterial;
+    private Coroutine flashRoutine;
     private DropItems dropItems;
     private bool isPlayerInMeleeRange = false;
 
@@ -106,6 +112,17 @@ public class Enemy : MonoBehaviour
         agent = GetComponent<NavMeshAgent>();
         rb2d = GetComponent<Rigidbody2D>();
         animator = GetComponent<Animator>();
+        spriteRenderers = GetComponentsInChildren<SpriteRenderer>();
+        originalColors = new Color[spriteRenderers.Length];
+        originalMaterials = new Material[spriteRenderers.Length];
+        for (int i = 0; i < spriteRenderers.Length; i++)
+        {
+            if (spriteRenderers[i] != null)
+            {
+                originalColors[i] = spriteRenderers[i].color;
+                originalMaterials[i] = spriteRenderers[i].material;
+            }
+        }
         try { rb2d.freezeRotation = true; } catch {}
         agent.updateRotation = false;
         try { agent.updateUpAxis = false; } catch {}
@@ -277,10 +294,34 @@ public class Enemy : MonoBehaviour
         currentHealth -= amount;
         Debug.Log($"{name} получил {amount} урона. Здоровье: {currentHealth}/{maxHealth}");
 
+        if (flashRoutine != null)
+        {
+            for (int i = 0; i < spriteRenderers.Length; i++)
+                if (spriteRenderers[i] != null) spriteRenderers[i].material = originalMaterials[i];
+            StopCoroutine(flashRoutine);
+        }
+        flashRoutine = StartCoroutine(FlashWhite());
+
         if (currentHealth <= 0)
             Die();
         else
             stateMachine.ChangeState(ChaseState);
+    }
+
+    private IEnumerator FlashWhite()
+    {
+        if (flashMaterial == null)
+            flashMaterial = new Material(Shader.Find("Custom/FlashWhite"));
+
+        for (int i = 0; i < spriteRenderers.Length; i++)
+            if (spriteRenderers[i] != null) spriteRenderers[i].material = flashMaterial;
+
+        yield return new WaitForSeconds(0.1f);
+
+        for (int i = 0; i < spriteRenderers.Length; i++)
+            if (spriteRenderers[i] != null) spriteRenderers[i].material = originalMaterials[i];
+
+        flashRoutine = null;
     }
 
     private void Die()

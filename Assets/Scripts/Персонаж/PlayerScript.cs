@@ -2,6 +2,7 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.UI;
 using TMPro;
+using System.Collections;
 
 public interface IDamageable
 {
@@ -15,6 +16,11 @@ public class PlayerScript : MonoBehaviour, IDamageable
     private Rigidbody2D rb;
     private Vector2 moveInput;
     private Animator animator;
+    private SpriteRenderer[] spriteRenderers;
+    private Color[] originalColors;
+    private Material[] originalMaterials;
+    private Material flashMaterial;
+    private Coroutine flashRoutine;
     private Vector2 mousePosition;
     private Camera mainCamera;
     private float currentHealth;
@@ -27,6 +33,17 @@ public class PlayerScript : MonoBehaviour, IDamageable
     {
         rb = GetComponent<Rigidbody2D>();
         animator = GetComponentInChildren<Animator>();
+        spriteRenderers = GetComponentsInChildren<SpriteRenderer>();
+        originalColors = new Color[spriteRenderers.Length];
+        originalMaterials = new Material[spriteRenderers.Length];
+        for (int i = 0; i < spriteRenderers.Length; i++)
+        {
+            if (spriteRenderers[i] != null)
+            {
+                originalColors[i] = spriteRenderers[i].color;
+                originalMaterials[i] = spriteRenderers[i].material;
+            }
+        }
         mainCamera = Camera.main;
         currentHealth = maxHealth;
         
@@ -94,7 +111,10 @@ public class PlayerScript : MonoBehaviour, IDamageable
     {
         currentHealth -= amount;
         Debug.Log($"[Player] Получен урон: {amount}. Здоровье: {currentHealth}/{maxHealth}");
-        
+
+        if (flashRoutine != null) StopCoroutine(flashRoutine);
+        flashRoutine = StartCoroutine(FlashWhite());
+
         UpdateHPBar();
         
         if (currentHealth <= 0)
@@ -168,6 +188,19 @@ public class PlayerScript : MonoBehaviour, IDamageable
         {
             coinsText.text = $"{coinAmount}";
         }
+    }
+
+    private IEnumerator FlashWhite()
+    {
+        for (int i = 0; i < spriteRenderers.Length; i++)
+            if (spriteRenderers[i] != null) spriteRenderers[i].color = Color.white;
+
+        yield return new WaitForSeconds(0.1f);
+
+        for (int i = 0; i < spriteRenderers.Length; i++)
+            if (spriteRenderers[i] != null) spriteRenderers[i].color = originalColors[i];
+
+        flashRoutine = null;
     }
 
     private void Die()

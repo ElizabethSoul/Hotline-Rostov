@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 public class PlayerAttack : MonoBehaviour
 {
@@ -30,12 +31,25 @@ public class PlayerAttack : MonoBehaviour
         Vector3 origin = (firePoint != null) ? firePoint.position : transform.position;
 
         Vector2 dir;
-        if (firePoint != null)
-            dir = firePoint.right; // local forward of the fire point
+        Camera cam = Camera.main;
+        if (cam != null)
+        {
+            Vector2 mouseScreenPos = Mouse.current != null ? Mouse.current.position.ReadValue() : (Vector2)Input.mousePosition;
+            Vector3 screenPoint = new Vector3(mouseScreenPos.x, mouseScreenPos.y, cam.WorldToScreenPoint(origin).z);
+            Vector3 mouseWorldPos = cam.ScreenToWorldPoint(screenPoint);
+            mouseWorldPos.z = origin.z;
+            dir = (mouseWorldPos - origin);
+            if (dir.sqrMagnitude < 0.0001f)
+                dir = (firePoint != null) ? (Vector2)firePoint.right : (Vector2)transform.right;
+        }
         else
-            dir = transform.right;
+        {
+            dir = (firePoint != null) ? (Vector2)firePoint.right : (Vector2)transform.right;
+        }
 
-        Vector3 spawnPos = origin + (Vector3)dir.normalized * 0.1f;
+        dir = dir.normalized;
+
+        Vector3 spawnPos = origin + (Vector3)dir * 0.1f;
 
         float angle = Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg;
         var bulletInstance = Instantiate(bulletPrefab, spawnPos, Quaternion.Euler(0f, 0f, angle));
@@ -43,7 +57,7 @@ public class PlayerAttack : MonoBehaviour
         bulletInstance.SetDirection(dir);
 
         if (debugMessages) Debug.Log($"Spawned bullet at {spawnPos} dir {dir} angle {angle}");
-        Debug.DrawLine(spawnPos, spawnPos + (Vector3)dir.normalized * 0.5f, Color.blue, 0.2f);
+        Debug.DrawLine(spawnPos, spawnPos + (Vector3)dir * 0.5f, Color.blue, 0.2f);
     }
 
     public void IncreaseAttackSpeed(float amount)
